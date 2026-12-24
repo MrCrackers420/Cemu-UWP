@@ -3,6 +3,7 @@
 #include "Localization.h"
 
 #include <windows.ui.xaml.media.dxinterop.h>
+#include <windowsnumerics.h>
 
 #include <algorithm>
 #include <array>
