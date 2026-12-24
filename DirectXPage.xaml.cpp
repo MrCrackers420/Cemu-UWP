@@ -3287,7 +3287,7 @@ void DirectXPage::StopWheelFeedback(bool release)
  if (!release) return;
  try
  {
-  if (m_wheelEffectLoad && m_wheelEffectLoad->Status == AsyncStatus::Started)
+  if (m_wheelEffectLoad && m_wheelEffectLoad->Status == Windows::Foundation::AsyncStatus::Started)
    m_wheelEffectLoad->Cancel();
   if (m_wheelMotor && m_wheelEffect)
    m_wheelMotor->TryUnloadEffectAsync(m_wheelEffect);
@@ -3328,8 +3328,8 @@ void DirectXPage::UpdateWheelFeedback()
   }
   if (m_wheelEffectLoad)
   {
-   if (m_wheelEffectLoad->Status == AsyncStatus::Started) return;
-   m_wheelEffectReady = m_wheelEffectLoad->Status == AsyncStatus::Completed &&
+   if (m_wheelEffectLoad->Status == Windows::Foundation::AsyncStatus::Started) return;
+   m_wheelEffectReady = m_wheelEffectLoad->Status == Windows::Foundation::AsyncStatus::Completed &&
      m_wheelEffectLoad->GetResults() == ForceFeedbackLoadEffectResult::Succeeded;
    m_wheelEffectLoad = nullptr;
    if (!m_wheelEffectReady)
