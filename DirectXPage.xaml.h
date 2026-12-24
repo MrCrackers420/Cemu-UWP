@@ -186,6 +186,7 @@ namespace Cemu_UWP_Host
 		Windows::Gaming::Input::UINavigationController^ m_wheelNav = nullptr;
 		std::wstring m_wheelId;
 		std::wstring m_wheelName;
+		double m_wheelHalfAngle = 450.0;
 		T98::Config m_wheelConfig;
 		T98::Mapper m_wheelMapper;
 		T98::CasualDrive m_casualDrive;

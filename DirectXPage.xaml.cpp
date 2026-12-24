@@ -3804,6 +3804,7 @@ void DirectXPage::LoadInternalState(Windows::Foundation::Collections::IPropertyS
 
 namespace
 {
+constexpr wchar_t kWheelSettingAcceleratorLayoutVersion[] = L"T98_AcceleratorLayoutVersion";
 constexpr wchar_t kWheelSettingFaceLayoutVersion[] = L"T98_FaceLayoutVersion";
 constexpr wchar_t kWheelSettingFeedback[] = L"T98_SafeFeedbackEnabledV2";
 constexpr wchar_t kWheelSettingFeedbackStrength[] = L"T98_SafeFeedbackStrengthV2";
@@ -3919,6 +3920,8 @@ void DirectXPage::LoadWheelSettings()
 					values, WheelBindingKey(layer, target).c_str(), config.bindings[layer][target]);
 		if (ReadWheelInt(values, kWheelSettingFaceLayoutVersion, 0) == 0)
 			T98::MigrateLegacyWheelFaceButtons(config);
+		if (ReadWheelInt(values, kWheelSettingAcceleratorLayoutVersion, 0) == 0)
+			T98::MigrateLegacyAccelerator(config);
 	}
 	catch (Platform::Exception^)
 	{
@@ -3961,6 +3964,7 @@ void DirectXPage::SaveWheelSettings()
 				values->Insert(ref new Platform::String(WheelBindingKey(layer, target).c_str()),
 					PropertyValue::CreateInt32(m_wheelConfig.bindings[layer][target]));
 		values->Insert(ref new Platform::String(kWheelSettingFaceLayoutVersion), PropertyValue::CreateInt32(1));
+		values->Insert(ref new Platform::String(kWheelSettingAcceleratorLayoutVersion), PropertyValue::CreateInt32(1));
 	}
 	catch (Platform::Exception^ exception)
 	{
@@ -4212,6 +4216,14 @@ void DirectXPage::AttachWheel(RacingWheel^ wheel)
 	m_wheelSeen = true;
 	m_wheelId = WheelIdentity(wheel);
 	m_wheelName = WheelDisplayName(wheel);
+	m_wheelHalfAngle = 450.0;
+	try
+	{
+		auto rawWheel = RawGameController::FromGameController(wheel);
+		m_wheelHalfAngle = T98::ResolveWheelHalfAngle(wheel->MaxWheelAngle,
+			rawWheel ? rawWheel->HardwareVendorId : 0, rawWheel ? rawWheel->HardwareProductId : 0);
+	}
+	catch (Platform::Exception^) {}
 	try
 	{
 		m_wheelNav = UINavigationController::FromGameController(wheel);
@@ -4231,7 +4243,7 @@ void DirectXPage::AttachWheel(RacingWheel^ wheel)
 	{
 		line << L", clutch " << (wheel->HasClutch ? L"yes" : L"no")
 			<< L", handbrake " << (wheel->HasHandbrake ? L"yes" : L"no")
-			<< L", max angle " << wheel->MaxWheelAngle
+			<< L", reported max angle " << wheel->MaxWheelAngle << L", calibrated half angle " << m_wheelHalfAngle
 			<< L", shifter " << (wheel->HasPatternShifter ? L"yes" : L"no")
 			<< L", motor " << (wheel->WheelMotor ? L"yes" : L"no");
 	}
@@ -4364,7 +4376,7 @@ T98::WheelInput DirectXPage::ReadWheelInput()
 	{
 		const auto reading = m_wheel->GetCurrentReading();
 		input.steer = reading.Wheel;
-		input.maxWheelAngle = m_wheel->MaxWheelAngle;
+		input.maxWheelAngle = m_wheelHalfAngle;
 		input.throttle = reading.Throttle;
 		input.brake = reading.Brake;
 		input.clutch = m_wheel->HasClutch ? reading.Clutch : 0.0;

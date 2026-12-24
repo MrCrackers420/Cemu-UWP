@@ -207,7 +207,7 @@ void TestDefaultMapping()
 	CHECK(pad.buttons == 0 && pad.leftX == 0.0f && pad.leftTrigger == 0.0f && pad.rightTrigger == 0.0f);
 
 	WheelInput accelerate; accelerate.throttle = 1.0;
-	CHECK(build(accelerate).buttons == kBitWiiUA);          // accelerator -> A
+	CHECK(build(accelerate).buttons == kBitWiiUY);          // accelerator -> blue X physical action (Wii Y)
 	mapper.Reset();
 	WheelInput brake; brake.brake = 1.0;
 	CHECK(build(brake).buttons == kBitWiiUB);               // brake -> B
@@ -280,7 +280,7 @@ void TestDefaultMapping()
 	WheelInput racing; racing.throttle = 1.0; racing.steer = -0.4;
 	racing.wheelButtons = kWheelBitPaddleRight | kWheelBitPaddleLeft;
 	pad = build(racing);
-	CHECK(pad.buttons == kBitWiiUA && pad.leftX < 0.0f && pad.leftTrigger == 1.0f && pad.rightTrigger == 1.0f);
+	CHECK(pad.buttons == kBitWiiUY && pad.leftX < 0.0f && pad.leftTrigger == 1.0f && pad.rightTrigger == 1.0f);
 
 	// An invalid sample (wheel gone) is completely neutral.
 	WheelInput gone = racing;
@@ -343,7 +343,7 @@ void TestLayers()
 	input.nav = kNavContext2;
 	pad = frame(true);
 	CHECK(toggled && mapper.ActiveLayer() == LayerRace);
-	CHECK(pad.buttons == kBitWiiUA && pad.leftX == 1.0f); // accelerator now drives A
+	CHECK(pad.buttons == kBitWiiUY && pad.leftX == 1.0f); // accelerator now drives Y
 	pad = frame(true); // still held: no second toggle
 	CHECK(!toggled && mapper.ActiveLayer() == LayerRace);
 	input.nav = 0;
@@ -403,7 +403,7 @@ void TestWheelOnly()
 	host.wheelInput.steer = 0.7;
 	auto out = host.Publish();
 	CHECK(ConnectedPlayers(out) == 1);
-	CHECK(out[0].connected && out[0].buttons == kBitWiiUA && out[0].leftX == 1.0f);
+	CHECK(out[0].connected && out[0].buttons == kBitWiiUY && out[0].leftX == 1.0f);
 	CHECK(!out[1].connected && !out[2].connected && !out[3].connected);
 	for (int player = 1; player < kMaxPlayers; ++player)
 		CHECK(out[player].buttons == 0 && out[player].leftX == 0.0f);
@@ -427,7 +427,7 @@ void TestWheelPlusGamepads()
 	host.pads[3].buttons = 0;
 	auto out = host.Publish();
 	CHECK(ConnectedPlayers(out) == 4);
-	CHECK(out[0].buttons == kBitWiiUA && out[0].leftX == -1.0f);  // wheel only
+	CHECK(out[0].buttons == kBitWiiUY && out[0].leftX == -1.0f);  // wheel only
 	CHECK(out[1].buttons == kBitWiiUX && out[1].leftX == 0.5f);   // padA only
 	CHECK(out[2].buttons == kBitPlus && out[2].leftX == 0.0f);    // padB only
 	CHECK(out[3].buttons == 0 && out[3].leftX == 0.0f);           // padC only
@@ -492,7 +492,7 @@ void TestWheelAsPlayerTwo()
 		CHECK(host.slots.FindIdentity(L"padB") == 2); // moved, not merged
 		host.wheelInput.throttle = 1.0;
 		auto out = host.Publish();
-		CHECK(out[1].buttons == kBitWiiUA);  // wheel
+		CHECK(out[1].buttons == kBitWiiUY);  // wheel
 		CHECK(out[2].buttons == kBitWiiUX);  // padB kept its own input
 		CHECK(ConnectedPlayers(out) == 3);
 		CheckInvariants(host.slots);
@@ -789,17 +789,29 @@ void TestG920()
  }
  input.hasShifter = false;
  CHECK((mapper.ActiveSources(input, cfg) & SourceBit(SourceGear8)) == 0);
+ auto oldGas = DefaultConfig();
+ oldGas.bindings[LayerRace][TargetY] = SourceNone;
+ oldGas.bindings[LayerRace][TargetA] = SourceAccelerator;
+ CHECK(MigrateLegacyAccelerator(oldGas));
+ CHECK(oldGas.bindings[LayerRace] == DefaultBindings(LayerRace));
+ CHECK(!MigrateLegacyAccelerator(oldGas));
+ oldGas.bindings[LayerRace][TargetY] = SourceClutch;
+ oldGas.bindings[LayerRace][TargetA] = SourceAccelerator;
+ CHECK(!MigrateLegacyAccelerator(oldGas));
+ CHECK(ResolveWheelHalfAngle(900.0, 0x046d, 0xc261) == 450.0);
+ CHECK(ResolveWheelHalfAngle(450.0, 0x046d, 0xc261) == 450.0);
+ CHECK(ResolveWheelHalfAngle(270.0, 0x1234, 0x1) == 270.0);
  CasualDrive casual;
  input.clutch = 0;
  pad = {};
  const auto chord = SourceBit(SourceButtonView) | SourceBit(SourceButtonX);
  CHECK(casual.Apply(pad, input, chord, true, true, cfg));
- CHECK(casual.On() && (pad.buttons & kBitWiiUA));
+ CHECK(casual.On() && (pad.buttons & kBitWiiUY));
  CHECK(!casual.Apply(pad, input, chord, true, true, cfg));
  pad = {}; casual.Apply(pad, input, SourceBit(SourceBrake), true, true, cfg);
- CHECK(!(pad.buttons & kBitWiiUA));
+ CHECK(!(pad.buttons & (kBitWiiUA | kBitWiiUY)));
  pad = {}; casual.Apply(pad, input, 0, true, true, cfg);
- CHECK((pad.buttons & kBitWiiUA) != 0);
+ CHECK((pad.buttons & kBitWiiUY) != 0);
  CHECK(casual.Apply(pad, input, SourceBit(SourceButtonMenu), true, true, cfg));
  CHECK(!casual.On());
  pad = {}; casual.Apply(pad, input, chord, true, true, cfg);

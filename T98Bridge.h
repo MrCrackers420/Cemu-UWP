@@ -184,7 +184,7 @@ inline std::array<int32_t, kTargetCount> DefaultBindings(Layer layer)
 	}
 	else
 	{
-		result[TargetA] = SourceAccelerator;
+		result[TargetY] = SourceAccelerator; // same Wii U action as physical blue X
 		result[TargetB] = SourceBrake;
 		result[TargetZR] = SourcePaddleRight; // drift / hop
 		result[TargetZL] = SourcePaddleLeft;  // item
@@ -202,6 +202,25 @@ inline bool MigrateLegacyWheelFaceButtons(Config& config)
  menu[TargetA] = SourceButtonB; menu[TargetB] = SourceButtonA;
  menu[TargetX] = SourceButtonY; menu[TargetY] = SourceButtonX;
  return true;
+}
+
+inline bool MigrateLegacyAccelerator(Config& config)
+{
+ auto& race = config.bindings[LayerRace];
+ if (race[TargetA] != SourceAccelerator || race[TargetY] != SourceNone) return false;
+ race[TargetA] = SourceNone;
+ race[TargetY] = SourceAccelerator;
+ return true;
+}
+
+inline double ResolveWheelHalfAngle(double reported, uint16_t vendor, uint16_t product)
+{
+ if (!std::isfinite(reported) || reported <= 0.0) return 450.0;
+ // G920 hardware is 900 degrees lock-to-lock. Its Xbox driver reported
+ // 900 in MaxWheelAngle, despite the WGI API documenting a one-side angle.
+ if (vendor == 0x046d && (product == 0xc261 || product == 0xc262) && reported == 900.0)
+  return 450.0;
+ return reported;
 }
 
 inline Config DefaultConfig()
@@ -438,8 +457,20 @@ public:
    // Brake overrides auto-accelerate, even if the player is holding the gas.
    const bool braking = (sources & SourceBit(SourceBrake)) != 0 ||
                         (pad.buttons & (1u << 0)) != 0;
-   if (braking) pad.buttons &= ~(1u << 1);
-   else pad.buttons |= (1u << 1);
+   // Mirror the configured accelerator output, not a hard-coded face button.
+   const auto gas = Mapper::BuildPad(input, SourceBit(SourceAccelerator), kLayerMaskRace, config);
+   if (braking)
+   {
+    pad.buttons &= ~(gas.buttons | (1u << 1) | (1u << 2)); // also suppress physical A/Y acceleration
+    if (gas.leftTrigger > 0.0f) pad.leftTrigger = 0.0f;
+    if (gas.rightTrigger > 0.0f) pad.rightTrigger = 0.0f;
+   }
+   else
+   {
+    pad.buttons |= gas.buttons;
+    pad.leftTrigger = (std::max)(pad.leftTrigger, gas.leftTrigger);
+    pad.rightTrigger = (std::max)(pad.rightTrigger, gas.rightTrigger);
+   }
   }
   (void)config;
   return old != m_on;

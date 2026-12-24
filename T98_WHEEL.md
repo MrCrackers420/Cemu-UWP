@@ -17,7 +17,7 @@ Base: `XboxEmuPorts/Cemu-UWP` at `bbaf33a`. The Cemu core (`XboxEmuPorts/Cemu`, 
 | T98 input | Layer | Wii U control | Mario Kart 8 |
 | --- | --- | --- | --- |
 | Steering | Racing | Left stick (analog) | Steer |
-| Accelerator pedal | Racing | A | Accelerate (also confirms in menus) |
+| Accelerator pedal | Racing | Y | Same action as blue X on the wheel |
 | Brake pedal | Racing | B | Brake / reverse (also goes back in menus) |
 | Right paddle | Racing | ZR | Drift / hop |
 | Left paddle | Racing | ZL | Item |
@@ -127,7 +127,7 @@ At startup and on resume the log lists every controller the system reports (name
 The previous wheel branch and Wii U runtime are retained. Games are unmodified.
 One wheel can race with up to three separately assigned gamepads.
 
-- Steering remains analog; gas and brake are A and B by default. The clutch
+- Steering remains analog; gas and brake are Y and B by default. The clutch
   defaults to Wii U L in a fresh configuration (alternate item control in Mario
   Kart 8); if you already saved a wheel layout, choose Clutch for your desired
   Wii U action in Racing bindings. No automatic transmission or manual engine
@@ -139,9 +139,9 @@ One wheel can race with up to three separately assigned gamepads.
 - Wheel face buttons now match regular Xbox gamepad physical positions:
   A sends Wii U B, B sends Wii U A, X sends Wii U Y, Y sends Wii U X.
   Existing exact legacy defaults migrate; customized face layouts remain.
-  Host menu navigation and pedal mappings are unchanged.
+  Host menu navigation is unchanged. Gas defaults to the same Wii U Y action as physical blue X; existing exact A-gas defaults migrate. Brake and clutch remain unchanged.
 - While actually racing, press View + X together to toggle casual
-  auto-acceleration, 360-degree lock-to-lock steering and no host motor feedback. Brake overrides acceleration.
+  auto-acceleration, 360-degree lock-to-lock steering and no host motor feedback. G920 Xbox reports 900 degrees total; the host normalizes to a 450-degree half-angle. Brake overrides acceleration.
   Press Menu to turn it off before entering the game's pause menu, or open host
   options, switch to Menu layer, disconnect or stop the title. Never use the
   toggle in game selection screens: the host cannot identify a game's internal
