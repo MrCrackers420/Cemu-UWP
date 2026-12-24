@@ -176,10 +176,11 @@ inline std::array<int32_t, kTargetCount> DefaultBindings(Layer layer)
 	result[TargetRight] = SourceDpadRight;
 	if (layer == LayerMenu)
 	{
-		result[TargetA] = SourceButtonA; // confirm
-		result[TargetB] = SourceButtonB; // back
-		result[TargetX] = SourceButtonX;
-		result[TargetY] = SourceButtonY;
+		// Match the physical Xbox face-button positions, like regular gamepads.
+		result[TargetA] = SourceButtonB;
+		result[TargetB] = SourceButtonA;
+		result[TargetX] = SourceButtonY;
+		result[TargetY] = SourceButtonX;
 	}
 	else
 	{
@@ -190,6 +191,17 @@ inline std::array<int32_t, kTargetCount> DefaultBindings(Layer layer)
 		result[TargetL] = SourceClutch; // alternate item action; remappable
 	}
 	return result;
+}
+
+inline bool MigrateLegacyWheelFaceButtons(Config& config)
+{
+ auto& menu = config.bindings[LayerMenu];
+ // Only migrate the exact old face-button defaults; preserve custom bindings.
+ if (menu[TargetA] != SourceButtonA || menu[TargetB] != SourceButtonB ||
+     menu[TargetX] != SourceButtonX || menu[TargetY] != SourceButtonY) return false;
+ menu[TargetA] = SourceButtonB; menu[TargetB] = SourceButtonA;
+ menu[TargetX] = SourceButtonY; menu[TargetY] = SourceButtonX;
+ return true;
 }
 
 inline Config DefaultConfig()

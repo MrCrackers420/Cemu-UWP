@@ -3804,6 +3804,7 @@ void DirectXPage::LoadInternalState(Windows::Foundation::Collections::IPropertyS
 
 namespace
 {
+constexpr wchar_t kWheelSettingFaceLayoutVersion[] = L"T98_FaceLayoutVersion";
 constexpr wchar_t kWheelSettingFeedback[] = L"T98_SafeFeedbackEnabledV2";
 constexpr wchar_t kWheelSettingFeedbackStrength[] = L"T98_SafeFeedbackStrengthV2";
 constexpr wchar_t kWheelSettingEnabled[] = L"T98_Enabled";
@@ -3916,6 +3917,8 @@ void DirectXPage::LoadWheelSettings()
 			for (size_t target = 0; target < T98::kTargetCount; ++target)
 				config.bindings[layer][target] = ReadWheelInt(
 					values, WheelBindingKey(layer, target).c_str(), config.bindings[layer][target]);
+		if (ReadWheelInt(values, kWheelSettingFaceLayoutVersion, 0) == 0)
+			T98::MigrateLegacyWheelFaceButtons(config);
 	}
 	catch (Platform::Exception^)
 	{
@@ -3957,6 +3960,7 @@ void DirectXPage::SaveWheelSettings()
 			for (size_t target = 0; target < T98::kTargetCount; ++target)
 				values->Insert(ref new Platform::String(WheelBindingKey(layer, target).c_str()),
 					PropertyValue::CreateInt32(m_wheelConfig.bindings[layer][target]));
+		values->Insert(ref new Platform::String(kWheelSettingFaceLayoutVersion), PropertyValue::CreateInt32(1));
 	}
 	catch (Platform::Exception^ exception)
 	{

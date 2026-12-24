@@ -227,12 +227,25 @@ void TestDefaultMapping()
 	dpad.nav = 0; dpad.wheelButtons = kWheelBitDpadUp; CHECK(build(dpad).buttons == kBitUp);
 
 	WheelInput action; action.nav = kNavAccept;
-	CHECK(build(action).buttons == kBitWiiUA);               // A button -> confirm
-	action.nav = kNavCancel; CHECK(build(action).buttons == kBitWiiUB); // B button -> back
+	CHECK(build(action).buttons == kBitWiiUB);               // physical Xbox A -> Wii U B
+	action.nav = kNavCancel; CHECK(build(action).buttons == kBitWiiUA); // physical Xbox B -> Wii U A
 	action.nav = kNavMenu; CHECK(build(action).buttons == kBitPlus);    // Menu -> Start / pause
 	action.nav = kNavView; CHECK(build(action).buttons == kBitMinus);   // View -> Minus
-	action.nav = kNavContext1; CHECK(build(action).buttons == kBitWiiUX);
-	action.nav = kNavContext2; CHECK(build(action).buttons == kBitWiiUY);
+	action.nav = kNavContext1; CHECK(build(action).buttons == kBitWiiUY);
+	action.nav = kNavContext2; CHECK(build(action).buttons == kBitWiiUX);
+    auto legacy = DefaultConfig();
+    legacy.bindings[LayerMenu][TargetA] = SourceButtonA;
+    legacy.bindings[LayerMenu][TargetB] = SourceButtonB;
+    legacy.bindings[LayerMenu][TargetX] = SourceButtonX;
+    legacy.bindings[LayerMenu][TargetY] = SourceButtonY;
+    legacy.bindings[LayerRace][TargetL] = SourcePaddleLeft;
+    CHECK(MigrateLegacyWheelFaceButtons(legacy));
+    CHECK(legacy.bindings[LayerMenu] == DefaultBindings(LayerMenu));
+    CHECK(legacy.bindings[LayerRace][TargetL] == SourcePaddleLeft);
+    CHECK(!MigrateLegacyWheelFaceButtons(legacy));
+    legacy.bindings[LayerMenu][TargetA] = SourceAccelerator;
+    CHECK(!MigrateLegacyWheelFaceButtons(legacy));
+    CHECK(legacy.bindings[LayerMenu][TargetA] == SourceAccelerator);
 
 	// Steering is analog, signed, saturates, and survives Cemu's 0.25 deadzone.
 	WheelInput steer; steer.steer = 0.0;
@@ -325,7 +338,7 @@ void TestLayers()
 	pad = frame(true);
 	CHECK(pad.buttons == 0 && pad.leftX == 0.0f && mapper.ActiveLayer() == LayerMenu);
 	input.nav = kNavAccept;
-	CHECK(frame(true).buttons == kBitWiiUA);
+	CHECK(frame(true).buttons == kBitWiiUB);
 	// Press the switch button: racing layer, and Y itself never reaches the game.
 	input.nav = kNavContext2;
 	pad = frame(true);

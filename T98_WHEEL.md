@@ -136,6 +136,10 @@ One wheel can race with up to three separately assigned gamepads.
   distinct bindable selections; the G920 Driving Force shifter uses gears 1–6
   plus reverse. Unsupported shifter positions are ignored. Existing source IDs
   are preserved. A bound gear acts as a held Wii U control while selected.
+- Wheel face buttons now match regular Xbox gamepad physical positions:
+  A sends Wii U B, B sends Wii U A, X sends Wii U Y, Y sends Wii U X.
+  Existing exact legacy defaults migrate; customized face layouts remain.
+  Host menu navigation and pedal mappings are unchanged.
 - While actually racing, press View + X together to toggle casual
   auto-acceleration, 360-degree lock-to-lock steering and no host motor feedback. Brake overrides acceleration.
   Press Menu to turn it off before entering the game's pause menu, or open host
