@@ -754,8 +754,57 @@ void TestRandomized()
 }
 }
 
+void TestG920()
+{
+ Config cfg = DefaultConfig();
+ Mapper mapper;
+ WheelInput input; input.valid = true;
+ input.clutch = 0.8;
+ auto sources = mapper.ActiveSources(input, cfg);
+ CHECK((sources & SourceBit(SourceClutch)) != 0);
+ auto pad = Mapper::BuildPad(input, sources, kLayerMaskRace, cfg);
+ CHECK((pad.buttons & (1u << 9)) != 0);
+ cfg.bindings[LayerRace][TargetX] = SourceGear3;
+ input.hasShifter = true;
+ for (int gear = -1; gear <= 8; ++gear)
+ {
+  input.gear = gear;
+  sources = mapper.ActiveSources(input, cfg);
+  CHECK((sources & SourceBit(SourceGearReverse + gear + 1)) != 0);
+  pad = Mapper::BuildPad(input, sources, kLayerMaskRace, cfg);
+  CHECK(((pad.buttons & kBitWiiUX) != 0) == (gear == 3));
+ }
+ input.hasShifter = false;
+ CHECK((mapper.ActiveSources(input, cfg) & SourceBit(SourceGear8)) == 0);
+ CasualDrive casual;
+ input.clutch = 0;
+ pad = {};
+ const auto chord = SourceBit(SourceButtonView) | SourceBit(SourceButtonX);
+ CHECK(casual.Apply(pad, input, chord, true, true, cfg));
+ CHECK(casual.On() && (pad.buttons & kBitWiiUA));
+ CHECK(!casual.Apply(pad, input, chord, true, true, cfg));
+ pad = {}; casual.Apply(pad, input, SourceBit(SourceBrake), true, true, cfg);
+ CHECK(!(pad.buttons & kBitWiiUA));
+ pad = {}; casual.Apply(pad, input, 0, true, true, cfg);
+ CHECK((pad.buttons & kBitWiiUA) != 0);
+ CHECK(casual.Apply(pad, input, SourceBit(SourceButtonMenu), true, true, cfg));
+ CHECK(!casual.On());
+ pad = {}; casual.Apply(pad, input, chord, true, true, cfg);
+ CHECK(casual.On());
+ pad = {}; casual.Apply(pad, input, 0, true, false, cfg);
+ CHECK(!casual.On() && pad.buttons == 0);
+ CHECK(FeedbackAmplitude(1.0f, cfg, true) == 0.25f);
+ CHECK(FeedbackAmplitude(1.0f, cfg, false) == 0.0f);
+ cfg.feedbackStrength = 2.0; Sanitize(cfg);
+ CHECK(FeedbackAmplitude(4.0f, cfg, true) == 0.5f);
+ CHECK(FeedbackAmplitude(std::numeric_limits<float>::quiet_NaN(), cfg, true) == 0.0f);
+ cfg.feedbackEnabled = false;
+ CHECK(FeedbackAmplitude(1.0f, cfg, true) == 0.0f);
+}
+
 int main()
 {
+ TestG920();
 	TestDefaultMapping();
 	TestPedalHysteresis();
 	TestLayers();

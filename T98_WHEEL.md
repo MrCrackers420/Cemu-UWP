@@ -1,4 +1,4 @@
-# Racing wheel bridge (Thrustmaster T98) for Cemu UWP
+# Racing wheel bridge (T98 / Logitech G920) for Cemu UWP
 
 **Status:** compiles and packages on GitHub Actions (`Cemu-UWP-Host_1.0.10.101_x64.msixbundle`), and the simulated logic tests pass there. **Not tested on a physical T98, an Xbox, or Mario Kart 8.** Every hardware test below is marked NOT RUN until someone runs it on the console.
 
@@ -117,7 +117,45 @@ At startup and on resume the log lists every controller the system reports (name
 ## Known limits
 
 - One wheel. A second wheel is ignored.
-- No force feedback or rumble on the wheel.
+- Version 1.0.10.102 converts existing Wii U controller rumble into limited, symmetric steering motor pulses where Windows.Gaming.Input exposes a force-feedback motor. This is not simulated tire/road forces, and actual G920/Xbox output remains unverified.
 - Pedals are buttons (Mario Kart 8 accelerates digitally).
-- Host options stay hidden while a title runs (upstream behaviour), so wheel settings are changed before starting a game.
+- Wheel settings may be accessed through the existing View + Menu host options shortcut. Changing player ownership still requires stopping the game.
 - If the wheel first appears while a gamepad is using its player in a running game, the wheel waits until the game stops, then the gamepad moves to the next free player.
+
+## G920 update (1.0.10.102)
+
+The previous wheel branch and Wii U runtime are retained. Games are unmodified.
+One wheel can race with up to three separately assigned gamepads.
+
+- Steering remains analog; gas and brake are A and B by default. The clutch
+  defaults to Wii U L in a fresh configuration (alternate item control in Mario
+  Kart 8); if you already saved a wheel layout, choose Clutch for your desired
+  Wii U action in Racing bindings. No automatic transmission or manual engine
+  modification is performed.
+- If the OS reports a pattern shifter, reverse, neutral and gears 1–8 are
+  distinct bindable selections; the G920 Driving Force shifter uses gears 1–6
+  plus reverse. Unsupported shifter positions are ignored. Existing source IDs
+  are preserved. A bound gear acts as a held Wii U control while selected.
+- While actually racing, press View + X together to toggle casual
+  auto-acceleration and see an on-screen notice. Brake overrides acceleration.
+  Press Menu to turn it off before entering the game's pause menu, or open host
+  options, switch to Menu layer, disconnect or stop the title. Never use the
+  toggle in game selection screens: the host cannot identify a game's internal
+  race/menu state. This option affects only the wheel's assigned player.
+- Settings > Racing wheel includes a force-feedback checkbox and 0–50% limit
+  (25% default). The motor receives short 120ms zero-bias oscillations, only
+  for the wheel player's own existing game rumble request. No artificial game
+  telemetry is invented. Effects stop on zero rumble, host options, disconnect,
+  suspension and disabled settings. An unavailable motor never disables input.
+  Microsoft lists the G920 among WGI-supported force feedback wheels:
+  https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.racingwheel
+- A live diagnostic readout reports clutch, shifter gear and feedback state.
+  For a 900° wheel, try 20–35% travel for full steering if normal travel feels
+  too long for Mario Kart. Choose a comfortable feedback strength first.
+
+Version 1.0.10.102 checks: portable mapping tests passed (813,195 checks,
+0 failures). Full UWP build and physical console/wheel validation are pending.
+Test steering, gas, brake, clutch, shifter, View+X, pause cancellation, unplug,
+force feedback at low strength, and two-player gamepad isolation on Xbox.
+Install the updated signed bundle over 1.0.10.101, **never uninstall first**;
+back up LocalState before updating.

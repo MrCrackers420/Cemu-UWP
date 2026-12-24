@@ -144,6 +144,8 @@ namespace Cemu_UWP_Host
 		CemuEmbedGamepadState ApplyGlobalGamepadMapping(const CemuEmbedGamepadState& raw) const;
 		void ResetGamepadMapping_Click(Platform::Object^ sender, Windows::UI::Xaml::RoutedEventArgs^ args);
 		void UpdateGamepadVibration();
+		void UpdateWheelFeedback();
+		void StopWheelFeedback(bool release = false);
 		void StopGamepadVibration(Windows::Gaming::Input::Gamepad^ gamepad);
 		CemuEmbedGamepadState PublishGamepadStates();
 		void UpdateActiveAccount();
@@ -186,6 +188,14 @@ namespace Cemu_UWP_Host
 		std::wstring m_wheelName;
 		T98::Config m_wheelConfig;
 		T98::Mapper m_wheelMapper;
+		T98::CasualDrive m_casualDrive;
+		Windows::Gaming::Input::ForceFeedback::ForceFeedbackMotor^ m_wheelMotor = nullptr;
+		Windows::Gaming::Input::ForceFeedback::PeriodicForceEffect^ m_wheelEffect = nullptr;
+		Windows::Foundation::IAsyncOperation<Windows::Gaming::Input::ForceFeedback::ForceFeedbackLoadEffectResult>^ m_wheelEffectLoad = nullptr;
+		bool m_wheelEffectReady = false;
+		bool m_wheelFeedbackFailed = false;
+		bool m_wheelEffectPlaying = false;
+		uint64_t m_wheelNextPulse = 0;
 		T98::UiNavigator m_wheelUiNavigator;
 		T98::WheelInput m_lastWheelInput;
 		T98::PadState m_lastWheelPad;

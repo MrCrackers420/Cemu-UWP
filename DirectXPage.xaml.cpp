@@ -18,6 +18,7 @@ using namespace Cemu_UWP_Host;
 using namespace concurrency;
 using namespace Windows::Foundation;
 using namespace Windows::Gaming::Input;
+using namespace Windows::Gaming::Input::ForceFeedback;
 using namespace Windows::Storage;
 using namespace Windows::Storage::AccessCache;
 using namespace Windows::Storage::Pickers;
@@ -807,6 +808,8 @@ void DirectXPage::ShutdownRuntime()
 	SetExternalLoadingVisible(false);
 	for (size_t slot = 0; slot < m_gamepads.size(); ++slot)
 		DisconnectGamepadSlot(slot);
+	StopWheelFeedback(true);
+	m_casualDrive.Reset();
 	// Drop the wheel handle but keep its player reserved; every player is
 	// published as disconnected below.
 	if (m_wheel)
@@ -1045,6 +1048,7 @@ void DirectXPage::OnRendering(Platform::Object^, Platform::Object^)
 	if (m_main) m_main->Pump();
 	const auto gamepadState = PublishGamepadStates();
 	UpdateGamepadVibration();
+	UpdateWheelFeedback();
 	constexpr uint32_t viewButton = 1u << 4;
 	constexpr uint32_t menuButton = 1u << 6;
 	const bool optionsChord = m_gameRunning &&
@@ -1056,6 +1060,7 @@ void DirectXPage::OnRendering(Platform::Object^, Platform::Object^)
 		if (showOptions)
 			toolTabs->SelectedIndex = 2;
 		SetTabsVisible(showOptions);
+		if (showOptions) { m_casualDrive.Reset(); StopWheelFeedback(); }
 	}
 	m_optionsChordHeld = optionsChord;
 	UpdateVirtualMouse(gamepadState);
@@ -3271,6 +3276,93 @@ void DirectXPage::UpdateGamepadVibration()
 	}
 }
 
+void DirectXPage::StopWheelFeedback(bool release)
+{
+ // Each effect has a short hardware duration. If stopping is rejected by a
+ // removed device, the last pulse expires by itself instead of latching force.
+ try { if (m_wheelEffect && m_wheelEffectPlaying) m_wheelEffect->Stop(); }
+ catch (Platform::Exception^) {}
+ m_wheelEffectPlaying = false;
+ m_wheelNextPulse = 0;
+ if (!release) return;
+ try
+ {
+  if (m_wheelEffectLoad && m_wheelEffectLoad->Status == AsyncStatus::Started)
+   m_wheelEffectLoad->Cancel();
+  if (m_wheelMotor && m_wheelEffect)
+   m_wheelMotor->TryUnloadEffectAsync(m_wheelEffect);
+ }
+ catch (Platform::Exception^) {}
+ m_wheelEffectLoad = nullptr;
+ m_wheelEffect = nullptr;
+ m_wheelMotor = nullptr;
+ m_wheelEffectReady = false;
+ m_wheelFeedbackFailed = false;
+}
+
+void DirectXPage::UpdateWheelFeedback()
+{
+ const bool active = m_main && m_gameRunning && !m_runtimeSuspended &&
+  Window::Current->Visible && tabsPanel->Visibility != VisibleValue &&
+  m_wheel && m_lastWheelInput.valid && m_wheelConfig.enabled &&
+  m_slots.reserved >= 0 && m_slots.reserved == m_wheelConfig.player &&
+  m_wheelConfig.feedbackEnabled && m_wheelConfig.feedbackStrength > 0.0;
+ if (!active) { StopWheelFeedback(); return; }
+ if (m_wheelFeedbackFailed) return;
+ try
+ {
+  if (!m_wheelEffect)
+  {
+   m_wheelMotor = m_wheel->WheelMotor;
+   if (!m_wheelMotor)
+   {
+    m_wheelFeedbackFailed = true;
+    WheelLog(L"No force-feedback motor exposed by the system.");
+    return;
+   }
+   m_wheelEffect = ref new PeriodicForceEffect(PeriodicForceEffectKind::SineWave);
+   TimeSpan duration; duration.Duration = 1200000; // 120ms, never unlimited
+   m_wheelEffect->SetParameters(Windows::Foundation::Numerics::float3(0.05f, 0.0f, 0.0f),
+                                18.0f, 0.0f, 0.0f, duration);
+   m_wheelEffectLoad = m_wheelMotor->LoadEffectAsync(m_wheelEffect);
+  }
+  if (m_wheelEffectLoad)
+  {
+   if (m_wheelEffectLoad->Status == AsyncStatus::Started) return;
+   m_wheelEffectReady = m_wheelEffectLoad->Status == AsyncStatus::Completed &&
+     m_wheelEffectLoad->GetResults() == ForceFeedbackLoadEffectResult::Succeeded;
+   m_wheelEffectLoad = nullptr;
+   if (!m_wheelEffectReady)
+   {
+    m_wheelFeedbackFailed = true;
+    WheelLog(L"Wheel feedback effect could not be loaded.");
+    return;
+   }
+   WheelLog(L"Wheel game-rumble feedback loaded.");
+  }
+  if (!m_wheelEffectReady) return;
+  float requested = 0.0f;
+  if (!m_main->GetGamepadRumble(static_cast<uint32_t>(m_slots.reserved), requested)) requested = 0.0f;
+  const float amplitude = T98::FeedbackAmplitude(requested, m_wheelConfig, active);
+  if (amplitude < 0.001f) { StopWheelFeedback(); return; }
+  const uint64_t now = GetTickCount64();
+  if (now < m_wheelNextPulse) return;
+  m_wheelEffect->Stop();
+  TimeSpan duration; duration.Duration = 1200000;
+  m_wheelEffect->SetParameters(Windows::Foundation::Numerics::float3(amplitude, 0.0f, 0.0f),
+                               18.0f, 0.0f, 0.0f, duration);
+  m_wheelEffect->Start();
+  m_wheelEffectPlaying = true;
+  m_wheelNextPulse = now + 100;
+ }
+ catch (Platform::Exception^)
+ {
+  StopWheelFeedback();
+  m_wheelFeedbackFailed = true;
+  WheelLog(L"Wheel feedback failed; input remains available.");
+ }
+}
+
 std::array<ComboBox^, 16> DirectXPage::GetGlobalGamepadBindingBoxes() const
 {
 	return {
@@ -3424,7 +3516,17 @@ CemuEmbedGamepadState DirectXPage::PublishGamepadStates()
 			wheelSources = m_wheelMapper.ActiveSources(wheelInput, m_wheelConfig);
 			const uint32_t layers = m_wheelMapper.UpdateLayers(
 				wheelSources, m_wheelConfig, m_gameRunning, &layerToggled);
-			wheelPad = T98::Mapper::BuildPad(wheelInput, wheelSources, layers, m_wheelConfig);
+			const uint64_t casualChord = T98::SourceBit(T98::SourceButtonView) | T98::SourceBit(T98::SourceButtonX);
+			const bool chord = (wheelSources & casualChord) == casualChord;
+			wheelPad = T98::Mapper::BuildPad(wheelInput, chord ? wheelSources & ~casualChord : wheelSources, layers, m_wheelConfig);
+			const bool driving = m_gameRunning && !m_runtimeSuspended && Window::Current->Visible &&
+				tabsPanel->Visibility != VisibleValue && m_slots.reserved == m_wheelConfig.player;
+			if (m_casualDrive.Apply(wheelPad, wheelInput, wheelSources,
+				(layers & T98::kLayerMaskRace) != 0, driving, m_wheelConfig))
+			{
+				ShowWheelToast(WinRtString(m_casualDrive.On() ? L"Wheel: casual auto-accelerate ON" : L"Wheel: casual auto-accelerate OFF"));
+				WheelLog(m_casualDrive.On() ? L"Casual mode enabled." : L"Casual mode disabled.");
+			}
 			if (layerToggled)
 			{
 				const bool racing = m_wheelMapper.ActiveLayer() == T98::LayerRace;
@@ -3433,6 +3535,7 @@ CemuEmbedGamepadState DirectXPage::PublishGamepadStates()
 			}
 		}
 	}
+	if (!wheelInput.valid) m_casualDrive.Reset();
 	m_lastWheelInput = wheelInput;
 	m_lastWheelPad = wheelPad;
 	m_lastWheelSources = wheelSources;
@@ -3692,6 +3795,8 @@ void DirectXPage::LoadInternalState(Windows::Foundation::Collections::IPropertyS
 
 namespace
 {
+constexpr wchar_t kWheelSettingFeedback[] = L"T98_FeedbackEnabled";
+constexpr wchar_t kWheelSettingFeedbackStrength[] = L"T98_FeedbackStrength";
 constexpr wchar_t kWheelSettingEnabled[] = L"T98_Enabled";
 constexpr wchar_t kWheelSettingPlayer[] = L"T98_Player";
 constexpr wchar_t kWheelSettingLayerMode[] = L"T98_LayerMode";
@@ -3786,6 +3891,8 @@ void DirectXPage::LoadWheelSettings()
 	{
 		auto values = ApplicationData::Current->LocalSettings->Values;
 		config.enabled = ReadWheelBool(values, kWheelSettingEnabled, config.enabled);
+		config.feedbackEnabled = ReadWheelBool(values, kWheelSettingFeedback, config.feedbackEnabled);
+		config.feedbackStrength = ReadWheelDouble(values, kWheelSettingFeedbackStrength, config.feedbackStrength);
 		config.player = ReadWheelInt(values, kWheelSettingPlayer, config.player);
 		config.layerMode = ReadWheelInt(values, kWheelSettingLayerMode, config.layerMode);
 		config.toggleSource = ReadWheelInt(values, kWheelSettingToggle, config.toggleSource);
@@ -3815,6 +3922,8 @@ void DirectXPage::SaveWheelSettings()
 	try
 	{
 		auto values = ApplicationData::Current->LocalSettings->Values;
+		values->Insert(ref new Platform::String(kWheelSettingFeedback), PropertyValue::CreateBoolean(m_wheelConfig.feedbackEnabled));
+		values->Insert(ref new Platform::String(kWheelSettingFeedbackStrength), PropertyValue::CreateDouble(m_wheelConfig.feedbackStrength));
 		values->Insert(ref new Platform::String(kWheelSettingEnabled),
 			PropertyValue::CreateBoolean(m_wheelConfig.enabled));
 		values->Insert(ref new Platform::String(kWheelSettingPlayer),
@@ -3855,6 +3964,8 @@ void DirectXPage::ApplyWheelConfigToUi()
 	const bool wasLoading = m_loadingWheelSettings;
 	m_loadingWheelSettings = true;
 	wheelEnabledCheck->IsChecked = m_wheelConfig.enabled;
+	wheelFeedbackCheck->IsChecked = m_wheelConfig.feedbackEnabled;
+	wheelFeedbackSlider->Value = std::round(m_wheelConfig.feedbackStrength * 100.0);
 	wheelInvertCheck->IsChecked = m_wheelConfig.invertSteering;
 	wheelPlayerBox->SelectedIndex = m_wheelConfig.player;
 	wheelLayerModeBox->SelectedIndex = m_wheelConfig.layerMode;
@@ -3886,6 +3997,8 @@ void DirectXPage::WheelSettingsChanged()
 
 	T98::Config updated = m_wheelConfig;
 	updated.enabled = isChecked(wheelEnabledCheck);
+	updated.feedbackEnabled = isChecked(wheelFeedbackCheck);
+	updated.feedbackStrength = wheelFeedbackSlider->Value / 100.0;
 	updated.invertSteering = isChecked(wheelInvertCheck);
 	updated.player = selected(wheelPlayerBox, m_wheelConfig.player);
 	updated.layerMode = selected(wheelLayerModeBox, m_wheelConfig.layerMode);
@@ -3916,6 +4029,7 @@ void DirectXPage::WheelSettingsChanged()
 	else
 		m_wheelConfig = updated;
 	SaveWheelSettings();
+	if (!m_wheelConfig.feedbackEnabled || !m_wheelConfig.enabled) StopWheelFeedback();
 	if (ownershipChanged)
 	{
 		std::wostringstream line;
@@ -4035,6 +4149,8 @@ void DirectXPage::OnRawGameControllerAdded(Platform::Object^, RawGameController^
 
 void DirectXPage::RefreshRacingWheel()
 {
+	StopWheelFeedback(true);
+	m_casualDrive.Reset();
 	// Enumerate only on startup and resume, never per frame (see m_gamepads).
 	m_wheel = nullptr;
 	m_wheelNav = nullptr;
@@ -4078,6 +4194,8 @@ void DirectXPage::AttachWheel(RacingWheel^ wheel)
 		return;
 	}
 	m_wheel = wheel;
+	m_wheelFeedbackFailed = false;
+	m_casualDrive.Reset();
 	m_wheelSeen = true;
 	m_wheelId = WheelIdentity(wheel);
 	m_wheelName = WheelDisplayName(wheel);
@@ -4100,7 +4218,9 @@ void DirectXPage::AttachWheel(RacingWheel^ wheel)
 	{
 		line << L", clutch " << (wheel->HasClutch ? L"yes" : L"no")
 			<< L", handbrake " << (wheel->HasHandbrake ? L"yes" : L"no")
-			<< L", max angle " << wheel->MaxWheelAngle;
+			<< L", max angle " << wheel->MaxWheelAngle
+			<< L", shifter " << (wheel->HasPatternShifter ? L"yes" : L"no")
+			<< L", motor " << (wheel->WheelMotor ? L"yes" : L"no");
 	}
 	catch (Platform::Exception^)
 	{
@@ -4120,6 +4240,8 @@ void DirectXPage::DetachWheel(const wchar_t* reason, int hresult)
 {
 	if (!m_wheel)
 		return;
+	StopWheelFeedback(true);
+	m_casualDrive.Reset();
 	m_wheel = nullptr;
 	m_wheelNav = nullptr;
 	m_lastWheelInput = T98::WheelInput{};
@@ -4231,8 +4353,10 @@ T98::WheelInput DirectXPage::ReadWheelInput()
 		input.steer = reading.Wheel;
 		input.throttle = reading.Throttle;
 		input.brake = reading.Brake;
-		input.clutch = reading.Clutch;
-		input.handbrake = reading.Handbrake;
+		input.clutch = m_wheel->HasClutch ? reading.Clutch : 0.0;
+		input.handbrake = m_wheel->HasHandbrake ? reading.Handbrake : 0.0;
+		input.hasShifter = m_wheel->HasPatternShifter;
+		input.gear = input.hasShifter ? reading.PatternShifterGear : 0;
 		input.wheelButtons = NormalizeWheelButtons(reading.Buttons);
 		input.valid = true;
 	}
@@ -4340,6 +4464,9 @@ void DirectXPage::UpdateWheelMonitor()
 			<< L"  stick " << static_cast<double>(m_lastWheelPad.leftX)
 			<< L"  accelerator " << m_lastWheelInput.throttle
 			<< L"  brake " << m_lastWheelInput.brake
+			<< L"  clutch " << m_lastWheelInput.clutch
+			<< L"  gear " << (m_lastWheelInput.hasShifter ? std::to_wstring(m_lastWheelInput.gear) : L"n/a")
+			<< L"  feedback " << (m_wheelFeedbackFailed ? L"unavailable" : (m_wheelEffectReady ? L"ready" : L"idle"))
 			<< L"  pressed: ";
 		bool any = false;
 		for (int32_t source = 1; source < T98::SourceCount; ++source)

@@ -62,6 +62,8 @@ enum Source : int32_t
 	SourceWheelButton16 = SourceWheelButton1 + 15,
 	SourceSteerLeft,
 	SourceSteerRight,
+	SourceGearReverse, SourceGearNeutral, SourceGear1, SourceGear2, SourceGear3,
+	SourceGear4, SourceGear5, SourceGear6, SourceGear7, SourceGear8,
 	SourceCount
 };
 
@@ -89,6 +91,9 @@ inline const wchar_t* SourceName(int32_t source)
 		L"Wheel button 9", L"Wheel button 10", L"Wheel button 11", L"Wheel button 12",
 		L"Wheel button 13", L"Wheel button 14", L"Wheel button 15", L"Wheel button 16",
 		L"Steer left", L"Steer right",
+		L"Shifter reverse", L"Shifter neutral", L"Shifter gear 1", L"Shifter gear 2",
+		L"Shifter gear 3", L"Shifter gear 4", L"Shifter gear 5", L"Shifter gear 6",
+		L"Shifter gear 7", L"Shifter gear 8",
 	};
 	return source >= 0 && source < SourceCount ? names[source] : names[0];
 }
@@ -137,6 +142,8 @@ struct WheelInput
 	double handbrake = 0.0;  // 0 .. 1
 	uint32_t wheelButtons = 0; // kWheelBit*
 	uint32_t nav = 0;          // kNav*
+	bool hasShifter = false;
+	int32_t gear = 0; // -1 reverse, 0 neutral, 1..8 forward
 };
 
 struct Config
@@ -147,6 +154,8 @@ struct Config
 	int32_t toggleSource = SourceButtonY;
 	int32_t uiNavMode = 0;    // UiNavigator::Mode
 	bool invertSteering = false;
+	bool feedbackEnabled = true;
+	double feedbackStrength = 0.25; // deliberately modest physical force
 	double pedalThreshold = 0.30;       // pedal travel that counts as pressed
 	double steerDeadzone = 0.02;        // wheel centre deadzone
 	double steerSaturation = 0.70;      // wheel travel that gives a full stick
@@ -177,6 +186,7 @@ inline std::array<int32_t, kTargetCount> DefaultBindings(Layer layer)
 		result[TargetB] = SourceBrake;
 		result[TargetZR] = SourcePaddleRight; // drift / hop
 		result[TargetZL] = SourcePaddleLeft;  // item
+		result[TargetL] = SourceClutch; // alternate item action; remappable
 	}
 	return result;
 }
@@ -206,6 +216,7 @@ inline void Sanitize(Config& config)
 		config.toggleSource = SourceButtonY;
 	if (config.uiNavMode < 0 || config.uiNavMode > 2)
 		config.uiNavMode = 0;
+	config.feedbackStrength = Clamp(config.feedbackStrength, 0.0, 0.50);
 	config.pedalThreshold = Clamp(config.pedalThreshold, 0.05, 0.90);
 	config.steerDeadzone = Clamp(config.steerDeadzone, 0.0, 0.20);
 	config.steerSaturation = Clamp(config.steerSaturation, 0.20, 1.0);
@@ -291,6 +302,8 @@ public:
 		for (int index = 0; index < 16; ++index)
 			digital(SourceWheelButton1 + index,
 				(input.wheelButtons & (kWheelBitButton1 << index)) != 0);
+		if (input.hasShifter && input.gear >= -1 && input.gear <= 8)
+			digital(SourceGearReverse + input.gear + 1, true);
 		m_latched = active;
 		return active;
 	}
@@ -384,6 +397,46 @@ private:
 	bool m_toggleHeld = false;
 	Layer m_activeLayer = LayerMenu;
 };
+
+// Host-only convenience toggle: View+X, edge-triggered; never applies to a pad.
+// It starts off, clears on pause/menu/options/disconnect, and does not alter game code.
+class CasualDrive
+{
+public:
+ bool On() const { return m_on; }
+ void Reset() { m_on = false; m_held = false; }
+ bool Apply(PadState& pad, const WheelInput& input, uint64_t sources,
+            bool racing, bool active, const Config& config)
+ {
+  const bool chord = (sources & SourceBit(SourceButtonView)) != 0 &&
+                     (sources & SourceBit(SourceButtonX)) != 0;
+  const bool old = m_on;
+  if (!active || !input.valid || !racing || (sources & SourceBit(SourceButtonMenu)))
+   m_on = false;
+  else if (chord && !m_held)
+   m_on = !m_on;
+  m_held = chord;
+  if (m_on)
+  {
+   // Brake overrides auto-accelerate, even if the player is holding the gas.
+   const bool braking = (sources & SourceBit(SourceBrake)) != 0 ||
+                        (pad.buttons & (1u << 0)) != 0;
+   if (braking) pad.buttons &= ~(1u << 1);
+   else pad.buttons |= (1u << 1);
+  }
+  (void)config;
+  return old != m_on;
+ }
+private:
+ bool m_on = false;
+ bool m_held = false;
+};
+
+inline float FeedbackAmplitude(float rumble, const Config& config, bool gameplay)
+{
+ if (!gameplay || !config.feedbackEnabled || !std::isfinite(rumble)) return 0.0f;
+ return static_cast<float>(Clamp(rumble, 0.0, 1.0) * Clamp(config.feedbackStrength, 0.0, 0.50));
+}
 
 // Player-slot ownership. Index == emulated player. A slot is in exactly one
 // of these states: free, owned by a connected gamepad, remembered for a
