@@ -223,6 +223,10 @@ namespace Cemu_UWP_Host
 		bool m_virtualMouseLeftDown = false;
 		bool m_performanceMetricsVisible = false;
 		bool m_loadingSettings = false;
+		// The core initializes its renderer once per runtime. Block launching
+		// with a pending API different from the API used at startup.
+		int32_t m_activeGraphicsApi = 0;
+		int32_t m_pendingGraphicsApi = 0;
 		bool m_loadingGraphicPacks = false;
 		bool m_runtimeSuspended = false;
 		uint64_t m_selectedTitleId = 0;

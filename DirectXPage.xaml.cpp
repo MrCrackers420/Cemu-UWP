@@ -837,6 +837,8 @@ void DirectXPage::ShutdownRuntime()
 		m_deviceResources->DetachSwapChainPanel();
 	m_deviceResources.reset();
 	m_cemuReady = false;
+	m_activeGraphicsApi = 0;
+	m_pendingGraphicsApi = 0;
 	m_gameRunning = false;
 	m_gamepadProfileReady = false;
 	m_externalLoadingVisible = false;
@@ -2012,7 +2014,8 @@ void DirectXPage::CommitInstalledGameIndex(unsigned int index)
 void DirectXPage::StartGame_Click(Platform::Object^, RoutedEventArgs^)
 {
 	const int selectedIndex = FindInstalledTitleIndex(m_selectedTitleId);
-	if (!m_main || !m_main->IsReady() || selectedIndex < 0)
+	if (!m_main || !m_main->IsReady() || selectedIndex < 0 ||
+		m_activeGraphicsApi == 0 || m_activeGraphicsApi != m_pendingGraphicsApi)
 		return;
 	const auto& selectedTitle = m_installedTitles[selectedIndex];
 	if (!selectedTitle.localGamePath.empty())
@@ -2278,7 +2281,8 @@ void DirectXPage::BeginInstall()
 
 void DirectXPage::BeginExternalLaunch(std::function<bool()> launchOperation)
 {
-	if (!m_main || !m_cemuReady || m_libraryBusy || m_gameRunning || !launchOperation)
+	if (!m_main || !m_cemuReady || m_libraryBusy || m_gameRunning || !launchOperation ||
+		m_activeGraphicsApi == 0 || m_activeGraphicsApi != m_pendingGraphicsApi)
 		return;
 	PublishGamepadStates();
 	if (!m_gamepadProfileReady)
@@ -2709,14 +2713,15 @@ void DirectXPage::LoadSettings()
 	select(cpuModeBox, settings.cpu_mode, 4);
 	select(consoleLanguageBox, settings.console_language, 11);
 	select(emulatedControllerBox, settings.emulated_controller_type, 3);
-	// The UWP host exposes one supported graphics path. Normalize settings from
-	// older builds so an unsupported saved value cannot remain active.
-	if (settings.graphics_api != 3)
-	{
-		settings.graphics_api = 3;
-		m_main->SetSettings(settings);
-	}
-	rendererMetricsText->Text = "Renderer         D3D11";
+	// Embedded settings ABI: 3 = D3D11, 4 = experimental D3D12.
+	// Capture the startup selection once, not again on returning from a game.
+	const int32_t selectedApi = settings.graphics_api == 4 ? 4 : 3;
+	if (m_activeGraphicsApi == 0)
+		m_activeGraphicsApi = selectedApi;
+	m_pendingGraphicsApi = selectedApi;
+	select(graphicsApiBox, selectedApi == 4 ? 1 : 0, 1);
+	rendererMetricsText->Text = m_activeGraphicsApi == 4 ?
+		"Renderer         D3D12 experimental" : "Renderer         D3D11";
 	select(vsyncBox, settings.vsync == 0 ? 0 : 1, 1);
 	bootSoundCheck->IsChecked = settings.play_boot_sound != 0;
 	disableScreensaverCheck->IsChecked = settings.disable_screensaver != 0;
@@ -2765,7 +2770,10 @@ void DirectXPage::LoadSettings()
 	if (m_main->SetPerformanceMetrics(showMetrics))
 		m_performanceMetricsVisible = showMetrics;
 	m_loadingSettings = false;
-	settingsStatus->Text = "Settings are saved automatically when changed.";
+	settingsStatus->Text = m_activeGraphicsApi == m_pendingGraphicsApi ?
+		"Settings are saved automatically when changed." :
+		"Fully close and reopen Cemu before starting a game.";
+	UpdateStartButton();
 }
 
 void DirectXPage::SettingsSelectionChanged(Platform::Object^,
@@ -2805,7 +2813,7 @@ void DirectXPage::SaveSettings()
 	settings.cpu_mode = cpuModeBox->SelectedIndex;
 	settings.console_language = consoleLanguageBox->SelectedIndex;
 	settings.emulated_controller_type = emulatedControllerBox->SelectedIndex;
-	settings.graphics_api = 3;
+	settings.graphics_api = graphicsApiBox->SelectedIndex == 1 ? 4 : 3;
 	settings.vsync = vsyncBox->SelectedIndex;
 	settings.play_boot_sound = checked(bootSoundCheck);
 	settings.disable_screensaver = checked(disableScreensaverCheck);
@@ -2847,7 +2855,16 @@ void DirectXPage::SaveSettings()
 	SaveGlobalGamepadMapping();
 	TryConfigureDefaultGamepad();
 	UpdateGamepadStatus();
-	settingsStatus->Text = "Settings saved automatically. USB and other startup options apply after restarting the app.";
+	m_pendingGraphicsApi = settings.graphics_api;
+	const bool restartRequired = m_pendingGraphicsApi != m_activeGraphicsApi;
+	settingsStatus->Text = restartRequired ?
+		"Graphics API changed. Fully close and reopen Cemu before starting a game." :
+		"Settings saved automatically. USB and other startup options apply after restarting the app.";
+	rendererMetricsText->Text = restartRequired ? "Renderer         Restart required" :
+		(m_activeGraphicsApi == 4 ? "Renderer         D3D12 experimental" : "Renderer         D3D11");
+	if (restartRequired)
+		launchStatus->Text = "Restart Cemu to apply the graphics API change.";
+	UpdateStartButton();
 }
 
 void DirectXPage::ClearErrors_Click(Platform::Object^, RoutedEventArgs^)
@@ -3747,6 +3764,7 @@ void DirectXPage::UpdateStartButton()
 {
 	const int selectedIndex = FindInstalledTitleIndex(m_selectedTitleId);
 	const bool canStart = m_main != nullptr && m_cemuReady && !m_libraryBusy &&
+		m_activeGraphicsApi != 0 && m_activeGraphicsApi == m_pendingGraphicsApi &&
 		selectedIndex >= 0;
 	startButton->IsEnabled = canStart;
 	startButton->Visibility = canStart ? VisibleValue : CollapsedValue;

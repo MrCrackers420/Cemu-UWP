@@ -606,7 +606,7 @@
               <Grid>
                 <StackPanel>
                   <TextBlock Text="Cemu settings" Style="{StaticResource SectionHeadingStyle}" />
-                  <TextBlock Text="Direct3D 11 is the fixed graphics backend for the UWP host."
+                  <TextBlock Text="Direct3D 11 is the stable backend. Direct3D 12 is experimental. Restart Cemu after switching."
                              Style="{StaticResource HelpfulTextStyle}" Margin="0,2,16,8" />
                 </StackPanel>
               </Grid>
@@ -642,7 +642,11 @@
                       </StackPanel>
                       <StackPanel Grid.Column="1">
                         <TextBlock Text="Graphics" Style="{StaticResource SectionHeadingStyle}" />
-                        <TextBlock Text="Graphics API: Direct3D 11" Style="{StaticResource HelpfulTextStyle}"/>
+                        <ComboBox x:Name="graphicsApiBox" Header="Graphics API" SelectedIndex="0" SelectionChanged="SettingsSelectionChanged">
+                          <ComboBoxItem Content="Direct3D 11 (stable)"/>
+                          <ComboBoxItem Content="Direct3D 12 (experimental)"/>
+                        </ComboBox>
+                        <TextBlock Text="Try Direct3D 12 for rendering artifacts. Restart the app before playing; shader compilation on the first run may take longer." TextWrapping="Wrap" Style="{StaticResource HelpfulTextStyle}"/>
                         <ComboBox x:Name="vsyncBox" Header="VSync" SelectedIndex="1" SelectionChanged="SettingsSelectionChanged"><ComboBoxItem Content="Off"/><ComboBoxItem Content="On"/></ComboBox>
                         <CheckBox x:Name="asyncCompileCheck" Content="Async shader compile" Checked="SettingsCheckChanged" Unchecked="SettingsCheckChanged"/>
                         <CheckBox x:Name="gx2SyncCheck" Content="GX2DrawDone synchronization" Checked="SettingsCheckChanged" Unchecked="SettingsCheckChanged"/>
