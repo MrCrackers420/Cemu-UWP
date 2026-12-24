@@ -136,6 +136,7 @@ struct WheelInput
 {
 	bool valid = false;
 	double steer = 0.0;      // -1 (full left) .. +1 (full right)
+	double maxWheelAngle = 450.0; // degrees from center to either physical stop, G920 fallback
 	double throttle = 0.0;   // 0 .. 1
 	double brake = 0.0;      // 0 .. 1
 	double clutch = 0.0;     // 0 .. 1
@@ -154,8 +155,8 @@ struct Config
 	int32_t toggleSource = SourceButtonY;
 	int32_t uiNavMode = 0;    // UiNavigator::Mode
 	bool invertSteering = false;
-	bool feedbackEnabled = true;
-	double feedbackStrength = 0.25; // deliberately modest physical force
+	bool feedbackEnabled = false;
+	double feedbackStrength = 0.05; // opt-in, conservative normalized force
 	double pedalThreshold = 0.30;       // pedal travel that counts as pressed
 	double steerDeadzone = 0.02;        // wheel centre deadzone
 	double steerSaturation = 0.70;      // wheel travel that gives a full stick
@@ -216,7 +217,7 @@ inline void Sanitize(Config& config)
 		config.toggleSource = SourceButtonY;
 	if (config.uiNavMode < 0 || config.uiNavMode > 2)
 		config.uiNavMode = 0;
-	config.feedbackStrength = Clamp(config.feedbackStrength, 0.0, 0.50);
+	config.feedbackStrength = Clamp(config.feedbackStrength, 0.0, 0.10);
 	config.pedalThreshold = Clamp(config.pedalThreshold, 0.05, 0.90);
 	config.steerDeadzone = Clamp(config.steerDeadzone, 0.0, 0.20);
 	config.steerSaturation = Clamp(config.steerSaturation, 0.20, 1.0);
@@ -418,6 +419,10 @@ public:
   m_held = chord;
   if (m_on)
   {
+   Config casualConfig = config;
+   const double physicalAngle = std::isfinite(input.maxWheelAngle) && input.maxWheelAngle > 0.0 ? input.maxWheelAngle : 450.0;
+   casualConfig.steerSaturation = Clamp(180.0 / physicalAngle, 0.20, 1.0);
+   pad.leftX = Mapper::SteeringOutput(input, casualConfig);
    // Brake overrides auto-accelerate, even if the player is holding the gas.
    const bool braking = (sources & SourceBit(SourceBrake)) != 0 ||
                         (pad.buttons & (1u << 0)) != 0;
@@ -432,11 +437,36 @@ private:
  bool m_held = false;
 };
 
-inline float FeedbackAmplitude(float rumble, const Config& config, bool gameplay)
+constexpr uint64_t kFeedbackPulseMs = 60;
+constexpr uint64_t kFeedbackIntervalMs = 500;
+inline float FeedbackAmplitude(float rumble, const Config& config, bool gameplay, bool casual = false, double steer = 0.0)
 {
- if (!gameplay || !config.feedbackEnabled || !std::isfinite(rumble)) return 0.0f;
- return static_cast<float>(Clamp(rumble, 0.0, 1.0) * Clamp(config.feedbackStrength, 0.0, 0.50));
+ if (!gameplay || casual || !config.feedbackEnabled || !std::isfinite(rumble) ||
+     rumble < 0.0f || rumble > 1.0f || !std::isfinite(steer) || std::abs(steer) >= 0.85) return 0.0f;
+ return static_cast<float>(rumble * Clamp(config.feedbackStrength, 0.0, 0.10));
 }
+
+// A sustained or stuck-high request can never produce sustained motor force.
+// Rearm only after a valid zero request, with a global minimum pulse interval.
+class FeedbackGate
+{
+public:
+ void Disarm() { m_armed = false; }
+ bool Pulse(uint64_t now, float amplitude, bool validZero)
+ {
+  if (amplitude <= 0.0f || !std::isfinite(amplitude)) { m_armed = validZero; return false; }
+  const bool wasArmed = m_armed;
+  m_armed = false;
+  if (!wasArmed || (m_sent && (now < m_last || now - m_last < kFeedbackIntervalMs))) return false;
+  m_sent = true;
+  m_last = now;
+  return true;
+ }
+private:
+ bool m_armed = false;
+ bool m_sent = false;
+ uint64_t m_last = 0;
+};
 
 // Player-slot ownership. Index == emulated player. A slot is in exactly one
 // of these states: free, owned by a connected gamepad, remembered for a

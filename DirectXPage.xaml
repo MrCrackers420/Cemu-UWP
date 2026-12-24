@@ -714,7 +714,7 @@
                       <TextBlock Text="One racing wheel is one player of its own. It never shares a player with a gamepad, and its player stays reserved while the wheel is unplugged. The global gamepad layout above does not apply to the wheel."
                                  Style="{StaticResource HelpfulTextStyle}" Margin="0,0,0,5" TextWrapping="Wrap" />
                       <TextBlock x:Name="wheelStatusText" Text="No racing wheel detected." TextWrapping="Wrap" />
-                      <TextBlock Text="While racing, press View + X to toggle casual auto-acceleration. Brake overrides it; Menu, opening options or disconnecting turns it off." Style="{StaticResource HelpfulTextStyle}" TextWrapping="Wrap" />
+                      <TextBlock Text="While racing, press View + X to toggle casual auto-acceleration, 360-degree steering, and zero motor feedback. Brake overrides it; Menu, opening options or disconnecting turns it off." Style="{StaticResource HelpfulTextStyle}" TextWrapping="Wrap" />
                       <TextBlock x:Name="wheelMonitorText" Text="Live input: no wheel"
                                  Style="{StaticResource HelpfulTextStyle}" FontFamily="Consolas" TextWrapping="Wrap" />
                       <Grid ColumnSpacing="16" Margin="0,6,0,0">
@@ -740,8 +740,8 @@
                           <Slider x:Name="wheelDeadzoneSlider" Header="Steering centre deadzone (%)" Minimum="0" Maximum="20" StepFrequency="1" Value="2" ValueChanged="WheelValueChanged"/>
                           <Slider x:Name="wheelCompensationSlider" Header="Stick deadzone compensation (%)" Minimum="0" Maximum="40" StepFrequency="1" Value="25" ValueChanged="WheelValueChanged"/>
                           <Slider x:Name="wheelPedalSlider" Header="Pedal press point (%)" Minimum="5" Maximum="90" StepFrequency="5" Value="30" ValueChanged="WheelValueChanged"/>
-                          <CheckBox x:Name="wheelFeedbackCheck" Content="Wheel force feedback (game rumble)" Checked="WheelCheckChanged" Unchecked="WheelCheckChanged"/>
-                          <Slider x:Name="wheelFeedbackSlider" Header="Wheel feedback strength (%)" Minimum="0" Maximum="50" StepFrequency="5" Value="25" ValueChanged="WheelValueChanged"/>
+                          <CheckBox x:Name="wheelFeedbackCheck" Content="Enable gentle wheel feedback (opt-in, game rumble)" Checked="WheelCheckChanged" Unchecked="WheelCheckChanged"/>
+                          <Slider x:Name="wheelFeedbackSlider" Header="Wheel feedback strength (%)" Minimum="0" Maximum="10" StepFrequency="1" Value="5" ValueChanged="WheelValueChanged"/>
                           <CheckBox x:Name="wheelInvertCheck" Content="Invert steering" Checked="WheelCheckChanged" Unchecked="WheelCheckChanged"/>
                         </StackPanel>
                       </Grid>

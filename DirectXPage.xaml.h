@@ -195,7 +195,7 @@ namespace Cemu_UWP_Host
 		bool m_wheelEffectReady = false;
 		bool m_wheelFeedbackFailed = false;
 		bool m_wheelEffectPlaying = false;
-		uint64_t m_wheelNextPulse = 0;
+		T98::FeedbackGate m_wheelFeedbackGate;
 		T98::UiNavigator m_wheelUiNavigator;
 		T98::WheelInput m_lastWheelInput;
 		T98::PadState m_lastWheelPad;

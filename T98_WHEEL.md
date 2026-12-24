@@ -137,23 +137,21 @@ One wheel can race with up to three separately assigned gamepads.
   plus reverse. Unsupported shifter positions are ignored. Existing source IDs
   are preserved. A bound gear acts as a held Wii U control while selected.
 - While actually racing, press View + X together to toggle casual
-  auto-acceleration and see an on-screen notice. Brake overrides acceleration.
+  auto-acceleration, 360-degree lock-to-lock steering and no host motor feedback. Brake overrides acceleration.
   Press Menu to turn it off before entering the game's pause menu, or open host
   options, switch to Menu layer, disconnect or stop the title. Never use the
   toggle in game selection screens: the host cannot identify a game's internal
   race/menu state. This option affects only the wheel's assigned player.
-- Settings > Racing wheel includes a force-feedback checkbox and 0–50% limit
-  (25% default). The motor receives short 120ms zero-bias oscillations, only
-  for the wheel player's own existing game rumble request. No artificial game
-  telemetry is invented. Effects stop on zero rumble, host options, disconnect,
-  suspension and disabled settings. An unavailable motor never disables input.
+- Settings > Racing wheel: feedback is OFF by default, with a hard 10% normalized force cap (5% slider default).
+  Casual mode suppresses all host motor effects. Finite 60ms zero-bias pulses require fresh rumble after a valid zero, at least 500ms apart.
+  End-stop proximity, invalid readings, suspension, options and disconnect suppress force. The software cannot guarantee against hardware or firmware faults. It does not modify physical stops or calibration. Unplug power if the wheel moves unexpectedly; never test unattended.
   Microsoft lists the G920 among WGI-supported force feedback wheels:
   https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.racingwheel
 - A live diagnostic readout reports clutch, shifter gear and feedback state.
   For a 900° wheel, try 20–35% travel for full steering if normal travel feels
   too long for Mario Kart. Choose a comfortable feedback strength first.
 
-Version 1.0.10.102 checks: portable mapping tests passed (813,195 checks,
+Version 1.0.10.103 safety and steering update; portable tests passed (823,214 checks,
 0 failures). Full UWP build and physical console/wheel validation are pending.
 Test steering, gas, brake, clutch, shifter, View+X, pause cancellation, unplug,
 force feedback at low strength, and two-player gamepad isolation on Xbox.

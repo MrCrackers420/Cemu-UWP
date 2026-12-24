@@ -3281,9 +3281,9 @@ void DirectXPage::StopWheelFeedback(bool release)
  // Each effect has a short hardware duration. If stopping is rejected by a
  // removed device, the last pulse expires by itself instead of latching force.
  try { if (m_wheelEffect && m_wheelEffectPlaying) m_wheelEffect->Stop(); }
- catch (Platform::Exception^) {}
+ catch (Platform::Exception^) { m_wheelFeedbackFailed = true; }
  m_wheelEffectPlaying = false;
- m_wheelNextPulse = 0;
+ m_wheelFeedbackGate.Disarm();
  if (!release) return;
  try
  {
@@ -3306,7 +3306,7 @@ void DirectXPage::UpdateWheelFeedback()
   Window::Current->Visible && tabsPanel->Visibility != VisibleValue &&
   m_wheel && m_lastWheelInput.valid && m_wheelConfig.enabled &&
   m_slots.reserved >= 0 && m_slots.reserved == m_wheelConfig.player &&
-  m_wheelConfig.feedbackEnabled && m_wheelConfig.feedbackStrength > 0.0;
+  m_wheelConfig.feedbackEnabled && m_wheelConfig.feedbackStrength > 0.0 && !m_casualDrive.On();
  if (!active) { StopWheelFeedback(); return; }
  if (m_wheelFeedbackFailed) return;
  try
@@ -3321,7 +3321,7 @@ void DirectXPage::UpdateWheelFeedback()
     return;
    }
    m_wheelEffect = ref new PeriodicForceEffect(PeriodicForceEffectKind::SineWave);
-   TimeSpan duration; duration.Duration = 1200000; // 120ms, never unlimited
+   TimeSpan duration; duration.Duration = T98::kFeedbackPulseMs * 10000; // hardware timeout
    m_wheelEffect->SetParameters(Windows::Foundation::Numerics::float3(0.05f, 0.0f, 0.0f),
                                 18.0f, 0.0f, 0.0f, duration);
    m_wheelEffectLoad = m_wheelMotor->LoadEffectAsync(m_wheelEffect);
@@ -3342,18 +3342,26 @@ void DirectXPage::UpdateWheelFeedback()
   }
   if (!m_wheelEffectReady) return;
   float requested = 0.0f;
-  if (!m_main->GetGamepadRumble(static_cast<uint32_t>(m_slots.reserved), requested)) requested = 0.0f;
-  const float amplitude = T98::FeedbackAmplitude(requested, m_wheelConfig, active);
-  if (amplitude < 0.001f) { StopWheelFeedback(); return; }
+  const bool readOk = m_main->GetGamepadRumble(static_cast<uint32_t>(m_slots.reserved), requested);
+  const float amplitude = readOk ? T98::FeedbackAmplitude(requested, m_wheelConfig, active,
+     m_casualDrive.On(), m_lastWheelInput.steer) : 0.0f;
   const uint64_t now = GetTickCount64();
-  if (now < m_wheelNextPulse) return;
+  if (amplitude < 0.001f)
+  {
+   StopWheelFeedback();
+   if (!m_wheelFeedbackFailed)
+    m_wheelFeedbackGate.Pulse(now, 0.0f, readOk && requested == 0.0f &&
+     std::isfinite(m_lastWheelInput.steer) && std::abs(m_lastWheelInput.steer) < 0.85);
+   return;
+  }
+  if (!m_wheelFeedbackGate.Pulse(now, amplitude, false)) return;
   m_wheelEffect->Stop();
-  TimeSpan duration; duration.Duration = 1200000;
+  TimeSpan duration; duration.Duration = T98::kFeedbackPulseMs * 10000;
   m_wheelEffect->SetParameters(Windows::Foundation::Numerics::float3(amplitude, 0.0f, 0.0f),
                                18.0f, 0.0f, 0.0f, duration);
+  m_wheelEffectPlaying = true; // permit stop even if Start throws after submission
   m_wheelEffect->Start();
-  m_wheelEffectPlaying = true;
-  m_wheelNextPulse = now + 100;
+  // The effect expires in hardware; no automatic refresh.
  }
  catch (Platform::Exception^)
  {
@@ -3524,7 +3532,7 @@ CemuEmbedGamepadState DirectXPage::PublishGamepadStates()
 			if (m_casualDrive.Apply(wheelPad, wheelInput, wheelSources,
 				(layers & T98::kLayerMaskRace) != 0, driving, m_wheelConfig))
 			{
-				ShowWheelToast(WinRtString(m_casualDrive.On() ? L"Wheel: casual auto-accelerate ON" : L"Wheel: casual auto-accelerate OFF"));
+				ShowWheelToast(WinRtString(m_casualDrive.On() ? L"Wheel: casual ON (auto-accelerate, motor feedback off)" : L"Wheel: casual OFF"));
 				WheelLog(m_casualDrive.On() ? L"Casual mode enabled." : L"Casual mode disabled.");
 			}
 			if (layerToggled)
@@ -3795,8 +3803,8 @@ void DirectXPage::LoadInternalState(Windows::Foundation::Collections::IPropertyS
 
 namespace
 {
-constexpr wchar_t kWheelSettingFeedback[] = L"T98_FeedbackEnabled";
-constexpr wchar_t kWheelSettingFeedbackStrength[] = L"T98_FeedbackStrength";
+constexpr wchar_t kWheelSettingFeedback[] = L"T98_SafeFeedbackEnabledV2";
+constexpr wchar_t kWheelSettingFeedbackStrength[] = L"T98_SafeFeedbackStrengthV2";
 constexpr wchar_t kWheelSettingEnabled[] = L"T98_Enabled";
 constexpr wchar_t kWheelSettingPlayer[] = L"T98_Player";
 constexpr wchar_t kWheelSettingLayerMode[] = L"T98_LayerMode";
@@ -4351,6 +4359,7 @@ T98::WheelInput DirectXPage::ReadWheelInput()
 	{
 		const auto reading = m_wheel->GetCurrentReading();
 		input.steer = reading.Wheel;
+		input.maxWheelAngle = m_wheel->MaxWheelAngle;
 		input.throttle = reading.Throttle;
 		input.brake = reading.Brake;
 		input.clutch = m_wheel->HasClutch ? reading.Clutch : 0.0;
